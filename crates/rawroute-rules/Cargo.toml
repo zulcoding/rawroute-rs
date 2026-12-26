@@ -1,0 +1,11 @@
+[package]
+name = "rawroute-rules"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+[dependencies]
+rawroute-core = { path = "../rawroute-core" }
+serde.workspace = true
+serde_json.workspace = true
+rquickjs.workspace = true
+anyhow.workspace = true

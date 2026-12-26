@@ -1,0 +1,10 @@
+[package]
+name = "rawroute-cli"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+[dependencies]
+rawroute-core = { path = "../rawroute-core" }
+rawroute-rules = { path = "../rawroute-rules" }
+serde_json.workspace = true
+anyhow.workspace = true

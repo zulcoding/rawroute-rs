@@ -1,0 +1,11 @@
+{
+  "workspace_id": "ws-dev",
+  "model": "gpt-6.2-sol",
+  "session_hash": "sess-1",
+  "candidates": [
+    {"id": "codex-a", "provider": "codex", "model": "gpt-6.2-sol", "kind": "codex",
+     "cache_affinity": 0.95, "quota_remaining": 0.6, "failure_rate": 0.01, "cost_per_1k_micro": 0},
+    {"id": "api-b", "provider": "openai", "model": "gpt-6.2-sol", "kind": "api-key",
+     "cache_affinity": 0.0, "quota_remaining": 0.9, "failure_rate": 0.0, "cost_per_1k_micro": 1200}
+  ]
+}
