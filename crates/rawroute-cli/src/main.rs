@@ -16,10 +16,13 @@ fn main() -> anyhow::Result<()> {
 
 fn rules(args: &[String]) -> anyhow::Result<()> {
     let cmd = args.first().map(String::as_str).unwrap_or("");
-    let path = args.get(1).ok_or_else(|| anyhow::anyhow!("missing rule file"))?;
+    let path = args
+        .get(1)
+        .ok_or_else(|| anyhow::anyhow!("missing rule file"))?;
     let source = std::fs::read_to_string(path)?;
     let engine = RuleEngine::load(&source)?;
-    let fixture = args.get(2)
+    let fixture = args
+        .get(2)
         .map(|p| std::fs::read_to_string(p))
         .transpose()?
         .unwrap_or_else(|| include_str!("../../../fixtures/routing.json").to_string());
@@ -27,13 +30,18 @@ fn rules(args: &[String]) -> anyhow::Result<()> {
     match cmd {
         "check" => {
             let decision = engine.route(&ctx)?;
-            println!("ok version={} decision={}", engine.version_hash,
-                     serde_json::to_string(&decision)?);
+            println!(
+                "ok version={} decision={}",
+                engine.version_hash,
+                serde_json::to_string(&decision)?
+            );
         }
         "bench" => {
             let n = 10_000;
             let start = Instant::now();
-            for _ in 0..n { std::hint::black_box(engine.route(&ctx)?); }
+            for _ in 0..n {
+                std::hint::black_box(engine.route(&ctx)?);
+            }
             let per = start.elapsed() / n;
             println!("bench n={n} avg={per:?} version={}", engine.version_hash);
         }
