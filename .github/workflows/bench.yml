@@ -1,0 +1,28 @@
+name: Bench
+on: [push, workflow_dispatch]
+jobs:
+  rust-lane:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Environment
+        run: |
+          rustc --version; cargo --version; python3 --version; nproc; free -h | head -2; uname -a
+      - run: cargo build --release -p rawroute-server -p rawroute-cli
+      - name: QuickJS rules bench
+        run: ./target/release/rawroute-cli rules bench rules/routing.js fixtures/routing.json
+      - name: Passthrough bench (direct vs via-server)
+        run: |
+          python3 benchmarks/mock_upstream.py 18080 &
+          RAWROUTE_UPSTREAM_BASE=http://127.0.0.1:18080 PORT=8080 ./target/release/rawroute-server &
+          sleep 2
+          curl -s http://127.0.0.1:8080/api/live; echo
+          for c in 10 50 100; do
+            echo "== concurrency $c direct-to-mock =="
+            python3 benchmarks/loadgen.py http://127.0.0.1:18080 1000 $c
+            echo "== concurrency $c via-server =="
+            python3 benchmarks/loadgen.py http://127.0.0.1:8080 1000 $c
+          done
+          ps -o pid,rss,cmd -C rawroute-server || true
