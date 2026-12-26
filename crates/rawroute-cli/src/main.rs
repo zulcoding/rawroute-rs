@@ -23,7 +23,7 @@ fn rules(args: &[String]) -> anyhow::Result<()> {
     let engine = RuleEngine::load(&source)?;
     let fixture = args
         .get(2)
-        .map(|p| std::fs::read_to_string(p))
+        .map(std::fs::read_to_string)
         .transpose()?
         .unwrap_or_else(|| include_str!("../../../fixtures/routing.json").to_string());
     let ctx: RoutingContext = serde_json::from_str(&fixture)?;
