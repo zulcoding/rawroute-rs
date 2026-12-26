@@ -345,3 +345,27 @@ Adopted into design:
   public Rust derivative (already in open decisions).
 - Phase 0 addition: reconcile upstream, note red CI (1 failing dashboard
   page-count test per Sol), freeze contracts/fixtures before slice 1.
+
+## 9. Alternative stack / Blood / Zig cross-check (Sol branch, 2026-12-27)
+
+Sol scores (assessment, not benchmarks): Rust+compiled WASM 95, Rust+native
+policy 94, Rust+QuickJS 93, Rust+Luau 93, pure Blood production 45 today
+(pre-alpha v0.0.23, ownership gaps, unaudited TLS), pure Zig 81 (manual
+memory, immature async networking, agent-coding risk), Rust+Tokio+Hyper 95.
+
+Adopted:
+- **Multi-runtime policy ABI** as the long-term shape: native decision tables
+  (default fast path, compiled at config-change time — fastest script is no
+  script), QuickJS/Luau dynamic rules, Wasmtime compiled WASM policies,
+  Blood→WASM experimental track, Cor as future policy compiler target.
+  Slice 0/1 still ships QuickJS only; ABI boundary is the RoutingDecision
+  contract in rawroute-core.
+- **Five execution paths** with p99 overhead targets (excl. upstream):
+  A passthrough ≤0.5ms, B native policy ≤0.75ms, C WASM policy ≤1ms,
+  D dynamic script ≤2ms, E translation ≤3ms. Bench decides, per Sol:
+  same fixtures across Rust/QuickJS/Luau/WASM/Blood, p50/p95/p99, reload
+  latency, concurrent SSE streams.
+- Zig only as selective modules if profiling proves gain; Blood only behind
+  the Rust security boundary, never holding credentials/DB/billing.
+- Repo created per Rizky 2026-12-27: github.com/zulcoding/rawroute-rs
+  (public, MIT), slice 0/1 scaffold pushed, CI builds/tests/benches.
