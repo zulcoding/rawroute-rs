@@ -50,3 +50,16 @@ boundary-crossing cost. Exact versions/hardware/commands in every report.
 benchmarks/mock_upstream.py — deterministic Responses SSE mock.
 benchmarks/loadgen.py — open-loop-ish concurrent load, latency percentiles.
 Slice 0 measures C-track passthrough overhead vs direct-to-mock.
+
+## Results log
+
+### 2026-12-27 Mia Bun lane (evidence e0d88060)
+- A2 Bun 1.5 AOT: startup 7.69ms, peak RSS 23.9-24.5MiB, c1 overhead +0.30ms (best, suggestive)
+- A1 Bun 1.5 JIT: startup 9.42ms, peak RSS 29.5-30.9MiB
+- A0 Bun 1.4: startup 10.29ms, peak RSS 29.8-32.2MiB
+- Concurrency >=10 fixture-bound (mock/loadgen), not gate-deciding.
+- Rust lane CI smoke same day: rules avg 5.5us, passthrough overhead p50 +0.32ms c10.
+- Reading: AOT startup/RSS clearly better than JIT/1.4; per-request overhead
+  Bun AOT vs Rust indistinguishable at this harness quality. B-vs-C decision
+  needs Slice 0 proper off-box benchmark (async loadgen, separate cores,
+  warm-up/reps per protocol above). No stack pivot on smoke numbers.
