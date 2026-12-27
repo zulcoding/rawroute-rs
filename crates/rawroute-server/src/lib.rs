@@ -114,7 +114,11 @@ async fn passthrough(
             state.upstream_base.trim_end_matches('/'),
             uri.path()
         ),
-        None => format!("{}{}", state.upstream_base.trim_end_matches('/'), uri.path()),
+        None => format!(
+            "{}{}",
+            state.upstream_base.trim_end_matches('/'),
+            uri.path()
+        ),
     };
     let upstream_uri: Uri = match url.parse() {
         Ok(u) => u,
@@ -139,23 +143,20 @@ async fn passthrough(
     let (parts, incoming) = upstream.into_parts();
     let status = parts.status;
     let idle = state.idle_timeout;
-    let stream = futures::stream::unfold(
-        incoming.into_data_stream(),
-        move |mut s| async move {
-            match tokio::time::timeout(idle, s.next()).await {
-                Ok(Some(Ok(chunk))) => Some((Ok::<_, std::io::Error>(chunk), s)),
-                Ok(Some(Err(e))) => Some((Err(std::io::Error::other(e.to_string())), s)),
-                Ok(None) => None,
-                Err(_) => Some((
-                    Err(std::io::Error::new(
-                        std::io::ErrorKind::TimedOut,
-                        "upstream idle timeout",
-                    )),
-                    s,
+    let stream = futures::stream::unfold(incoming.into_data_stream(), move |mut s| async move {
+        match tokio::time::timeout(idle, s.next()).await {
+            Ok(Some(Ok(chunk))) => Some((Ok::<_, std::io::Error>(chunk), s)),
+            Ok(Some(Err(e))) => Some((Err(std::io::Error::other(e.to_string())), s)),
+            Ok(None) => None,
+            Err(_) => Some((
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "upstream idle timeout",
                 )),
-            }
-        },
-    );
+                s,
+            )),
+        }
+    });
     let mut response = Response::new(Body::from_stream(stream));
     *response.status_mut() = status;
     for (name, value) in parts.headers.iter() {
@@ -229,7 +230,11 @@ mod tests {
 
     #[test]
     fn response_blocklist() {
-        for h in ["set-cookie", "www-authenticate", "access-control-allow-origin"] {
+        for h in [
+            "set-cookie",
+            "www-authenticate",
+            "access-control-allow-origin",
+        ] {
             assert!(response_blocked(&HeaderName::from_static(h)), "{h}");
         }
         for h in ["content-type", "retry-after", "x-request-id"] {

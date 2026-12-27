@@ -1,5 +1,5 @@
-use rawroute_server::{app, hyper_client, AppState};
 use axum::serve::ListenerExt;
+use rawroute_server::{app, hyper_client, AppState};
 use std::time::Duration;
 
 #[global_allocator]
@@ -20,6 +20,12 @@ async fn main() -> anyhow::Result<()> {
     };
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     println!("rawroute-rs listening on :{port}");
-    axum::serve(listener.tap_io(|s| { let _ = s.set_nodelay(true); }), app(state)).await?;
+    axum::serve(
+        listener.tap_io(|s| {
+            let _ = s.set_nodelay(true);
+        }),
+        app(state),
+    )
+    .await?;
     Ok(())
 }
