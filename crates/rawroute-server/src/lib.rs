@@ -1,32 +1,73 @@
-//! Slice 2: native passthrough kernel, benchmark-ready.
-//! Fast path = byte passthrough for compatible protocols; translation path
-//! comes later and stays separate. Idle timeout only — long reasoning
-//! streams stay alive while bytes flow. Header isolation: client cookies
-//! never reach providers, provider Set-Cookie never reaches clients
-//! (ChatGPT-review P1, rechecked 2026-12-27). Failure contract mirrors the
-//! Bun gateway ACP slice: x-rawroute-retryable 1|0, anti-spoof both ways.
+//! Slice 3: passthrough kernel, speed-first.
+//! Direct hyper client (no reqwest layer), header allowlist upstream,
+//! zero-copy Bytes body, chunk streaming with idle timeout only.
+//! Header isolation: client cookies never reach providers, provider
+//! Set-Cookie never reaches clients. Failure contract:
+//! x-rawroute-retryable 1|0, anti-spoof both ways.
 use axum::{
     body::Body,
     extract::{OriginalUri, State},
-    http::{header::HeaderName, HeaderMap, HeaderValue, Method, StatusCode},
+    http::{header::HeaderName, HeaderMap, HeaderValue, Method, StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
+use bytes::Bytes;
 use futures::StreamExt;
+use http_body_util::{BodyExt, Full};
+use hyper_rustls::HttpsConnector;
+use hyper_util::{
+    client::legacy::{connect::HttpConnector, Client},
+    rt::TokioExecutor,
+};
 use std::{sync::Arc, time::Duration};
+
+pub type HyperClient = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
+
+pub fn hyper_client() -> HyperClient {
+    let https = hyper_rustls::HttpsConnectorBuilder::new()
+        .with_webpki_roots()
+        .https_or_http()
+        .enable_http1()
+        .enable_http2()
+        .build();
+    Client::builder(TokioExecutor::new())
+        .pool_max_idle_per_host(64)
+        .pool_idle_timeout(Duration::from_secs(90))
+        .build(https)
+}
 
 #[derive(Clone)]
 pub struct AppState {
-    pub client: reqwest::Client,
+    pub client: HyperClient,
     pub upstream_base: String,
     pub idle_timeout: Duration,
 }
 
-/// Headers that must never cross the gateway in either direction:
-/// hop-by-hop (RFC 9110 §7.6.1), cookies (P1 isolation), framing headers
-/// the HTTP stack owns, and our own markers (anti-spoof).
-fn is_blocked(name: &HeaderName) -> bool {
+/// Client -> provider allowlist (Neon High: allowlist beats blocklist).
+/// Anything else (cookie, forwarded, origin, spoofed markers) stays here.
+fn forwardable(name: &HeaderName) -> bool {
+    matches!(
+        name.as_str(),
+        "authorization"
+            | "content-type"
+            | "accept"
+            | "openai-beta"
+            | "openai-organization"
+            | "openai-project"
+            | "anthropic-version"
+            | "anthropic-beta"
+            | "x-api-key"
+            | "api-key"
+            | "x-goog-api-key"
+            | "user-agent"
+            | "idempotency-key"
+    )
+}
+
+/// Provider -> client blocklist: hop-by-hop, Set-Cookie (P1), framing,
+/// auth challenges/CORS that collide with gateway headers, our markers.
+fn response_blocked(name: &HeaderName) -> bool {
     matches!(
         name.as_str(),
         "connection"
@@ -36,19 +77,14 @@ fn is_blocked(name: &HeaderName) -> bool {
             | "trailer"
             | "transfer-encoding"
             | "upgrade"
-            | "proxy-authorization"
-            | "proxy-authenticate"
-            | "cookie"
             | "set-cookie"
-            | "host"
             | "content-length"
+            | "www-authenticate"
             | "x-rawroute-path"
             | "x-rawroute-retryable"
-    )
+    ) || name.as_str().starts_with("access-control-")
 }
 
-/// Retryable = transient upstream condition an agent client may retry:
-/// 408/409/425/429 and 5xx. Auth/validation 4xx are terminal.
 fn retryable(status: StatusCode) -> bool {
     matches!(status.as_u16(), 408 | 409 | 425 | 429) || status.is_server_error()
 }
@@ -56,7 +92,7 @@ fn retryable(status: StatusCode) -> bool {
 async fn capabilities() -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "service": "rawroute-rs",
-        "slice": "2 passthrough-kernel",
+        "slice": "3 passthrough-kernel-hyper",
         "protocols": ["openai-responses-passthrough", "openai-chat-passthrough"],
         "rules_engine": "quickjs",
         "header_isolation": ["cookie", "set-cookie"],
@@ -65,75 +101,68 @@ async fn capabilities() -> Json<serde_json::Value> {
     }))
 }
 
-/// Byte-faithful passthrough for compatible protocols: body (incl.
-/// prompt_cache_key, reasoning items, tool definitions) forwarded untouched
-/// (zero-copy Bytes), safe headers forwarded, response streamed chunk by
-/// chunk as it arrives — never buffered, never re-serialized.
 async fn passthrough(
     State(state): State<Arc<AppState>>,
     method: Method,
     OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
-    body: axum::body::Bytes,
+    body: Bytes,
 ) -> Response {
-    let path = uri.path();
     let url = match uri.query() {
-        Some(q) => format!("{}{path}?{q}", state.upstream_base.trim_end_matches('/')),
-        None => format!("{}{path}", state.upstream_base.trim_end_matches('/')),
+        Some(q) => format!(
+            "{}{}?{q}",
+            state.upstream_base.trim_end_matches('/'),
+            uri.path()
+        ),
+        None => format!("{}{}", state.upstream_base.trim_end_matches('/'), uri.path()),
     };
-    let mut req = state.client.request(method, &url);
-    for (name, value) in headers.iter() {
-        if !is_blocked(name) {
-            req = req.header(name, value);
+    let upstream_uri: Uri = match url.parse() {
+        Ok(u) => u,
+        Err(e) => return error_response(format!("bad upstream uri: {e}")),
+    };
+    let mut builder = hyper::Request::builder().method(method).uri(upstream_uri);
+    if let Some(h) = builder.headers_mut() {
+        for (name, value) in headers.iter() {
+            if forwardable(name) {
+                h.append(name.clone(), value.clone());
+            }
         }
     }
-    if !body.is_empty() {
-        req = req.body(body);
-    }
-    let upstream = match req.send().await {
+    let req = match builder.body(Full::new(body)) {
         Ok(r) => r,
-        Err(e) => {
-            let mut resp = (
-                StatusCode::BAD_GATEWAY,
-                Json(serde_json::json!({"error": {
-                    "message": format!("upstream unreachable: {e}"),
-                    "type": "rawroute_upstream_error", "retryable": true}})),
-            )
-                .into_response();
-            resp.headers_mut()
-                .insert("x-rawroute-retryable", HeaderValue::from_static("1"));
-            resp.headers_mut()
-                .insert("x-rawroute-path", HeaderValue::from_static("passthrough"));
-            return resp;
-        }
+        Err(e) => return error_response(format!("build upstream request: {e}")),
     };
-    let status =
-        StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
-    let mut response_headers = HeaderMap::new();
-    for (name, value) in upstream.headers().iter() {
-        if !is_blocked(name) {
-            response_headers.append(name.clone(), value.clone());
-        }
-    }
-    // Preserve upstream Retry-After verbatim; never invent one.
+    let upstream = match state.client.request(req).await {
+        Ok(r) => r,
+        Err(e) => return error_response(format!("upstream unreachable: {e}")),
+    };
+    let (parts, incoming) = upstream.into_parts();
+    let status = parts.status;
     let idle = state.idle_timeout;
-    let stream = futures::stream::unfold(upstream.bytes_stream(), move |mut s| async move {
-        match tokio::time::timeout(idle, s.next()).await {
-            Ok(Some(Ok(chunk))) => Some((Ok::<_, std::io::Error>(chunk), s)),
-            Ok(Some(Err(e))) => Some((Err(std::io::Error::other(e.to_string())), s)),
-            Ok(None) => None,
-            Err(_) => Some((
-                Err(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "upstream idle timeout",
+    let stream = futures::stream::unfold(
+        incoming.into_data_stream(),
+        move |mut s| async move {
+            match tokio::time::timeout(idle, s.next()).await {
+                Ok(Some(Ok(chunk))) => Some((Ok::<_, std::io::Error>(chunk), s)),
+                Ok(Some(Err(e))) => Some((Err(std::io::Error::other(e.to_string())), s)),
+                Ok(None) => None,
+                Err(_) => Some((
+                    Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "upstream idle timeout",
+                    )),
+                    s,
                 )),
-                s,
-            )),
-        }
-    });
+            }
+        },
+    );
     let mut response = Response::new(Body::from_stream(stream));
     *response.status_mut() = status;
-    *response.headers_mut() = response_headers;
+    for (name, value) in parts.headers.iter() {
+        if !response_blocked(name) {
+            response.headers_mut().append(name.clone(), value.clone());
+        }
+    }
     response
         .headers_mut()
         .insert("x-rawroute-path", HeaderValue::from_static("passthrough"));
@@ -144,6 +173,21 @@ async fn passthrough(
         );
     }
     response
+}
+
+fn error_response(message: String) -> Response {
+    let mut resp = (
+        StatusCode::BAD_GATEWAY,
+        Json(serde_json::json!({"error": {
+            "message": message,
+            "type": "rawroute_upstream_error", "retryable": true}})),
+    )
+        .into_response();
+    resp.headers_mut()
+        .insert("x-rawroute-retryable", HeaderValue::from_static("1"));
+    resp.headers_mut()
+        .insert("x-rawroute-path", HeaderValue::from_static("passthrough"));
+    resp
 }
 
 pub fn app(state: AppState) -> Router {
@@ -167,26 +211,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn blocked_headers_cover_p1_and_hop_by_hop() {
+    fn allowlist_blocks_cookie_and_spoof() {
         for h in [
             "cookie",
-            "set-cookie",
-            "connection",
-            "transfer-encoding",
-            "host",
-            "content-length",
+            "x-forwarded-for",
+            "origin",
+            "referer",
             "x-rawroute-retryable",
-            "x-rawroute-path",
+            "host",
         ] {
-            assert!(is_blocked(&HeaderName::from_static(h)), "{h} must block");
+            assert!(!forwardable(&HeaderName::from_static(h)), "{h}");
         }
-        for h in [
-            "authorization",
-            "content-type",
-            "openai-beta",
-            "retry-after",
-        ] {
-            assert!(!is_blocked(&HeaderName::from_static(h)), "{h} must pass");
+        for h in ["authorization", "content-type", "openai-beta"] {
+            assert!(forwardable(&HeaderName::from_static(h)), "{h}");
+        }
+    }
+
+    #[test]
+    fn response_blocklist() {
+        for h in ["set-cookie", "www-authenticate", "access-control-allow-origin"] {
+            assert!(response_blocked(&HeaderName::from_static(h)), "{h}");
+        }
+        for h in ["content-type", "retry-after", "x-request-id"] {
+            assert!(!response_blocked(&HeaderName::from_static(h)), "{h}");
         }
     }
 

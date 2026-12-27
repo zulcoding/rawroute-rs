@@ -10,6 +10,14 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 axum.workspace = true
-reqwest.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+hyper-rustls.workspace = true
+http-body-util.workspace = true
+bytes.workspace = true
+mimalloc.workspace = true
 futures.workspace = true
 anyhow.workspace = true
+
+[dev-dependencies]
+reqwest.workspace = true

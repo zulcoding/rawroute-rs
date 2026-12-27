@@ -3,7 +3,7 @@
 //! upstream byte-identical, SSE response (incl. final usage) returns
 //! byte-identical.
 use axum::{body::Bytes, routing::post, Router};
-use rawroute_server::{app, AppState};
+use rawroute_server::{app, hyper_client, AppState};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -28,7 +28,7 @@ async fn responses_passthrough_is_byte_faithful() {
     tokio::spawn(async move { axum::serve(up_listener, upstream).await.unwrap() });
 
     let state = AppState {
-        client: reqwest::Client::new(),
+        client: hyper_client(),
         upstream_base: format!("http://{up_addr}"),
         idle_timeout: Duration::from_secs(5),
     };
@@ -85,7 +85,7 @@ async fn header_isolation_and_retryable_contract() {
     tokio::spawn(async move { axum::serve(up_listener, upstream).await.unwrap() });
 
     let state = AppState {
-        client: reqwest::Client::new(),
+        client: hyper_client(),
         upstream_base: format!("http://{up_addr}"),
         idle_timeout: Duration::from_secs(5),
     };
