@@ -19,6 +19,7 @@ hyper-rustls = { version = "0.27", features = ["http1", "http2", "webpki-tokio",
 http-body-util = "0.1"
 bytes = "1"
 mimalloc = "0.1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 futures = "0.3"
 rquickjs = "=0.15.0"
 anyhow = "1"
