@@ -26,6 +26,7 @@ pub type HyperClient = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
 
 #[allow(deprecated)] // with_webpki_roots; provider API churn
 pub fn hyper_client() -> HyperClient {
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let https = hyper_rustls::HttpsConnectorBuilder::new()
         .with_webpki_roots()
         .https_or_http()
