@@ -180,7 +180,12 @@ mod tests {
         ] {
             assert!(is_blocked(&HeaderName::from_static(h)), "{h} must block");
         }
-        for h in ["authorization", "content-type", "openai-beta", "retry-after"] {
+        for h in [
+            "authorization",
+            "content-type",
+            "openai-beta",
+            "retry-after",
+        ] {
             assert!(!is_blocked(&HeaderName::from_static(h)), "{h} must pass");
         }
     }
