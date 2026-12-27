@@ -2,9 +2,6 @@ use axum::serve::ListenerExt;
 use rawroute_server::{app, hyper_client, AppState};
 use std::time::Duration;
 
-#[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
-
 #[tokio::main(flavor = "multi_thread")]
 async fn main() -> anyhow::Result<()> {
     let upstream_base = std::env::var("RAWROUTE_UPSTREAM_BASE")
