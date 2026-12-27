@@ -26,3 +26,16 @@ jobs:
             python3 benchmarks/loadgen.py http://127.0.0.1:8080 1000 $c
           done
           ps -o pid,rss,cmd -C rawroute-server || true
+  arm64-binary:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p rawroute-server -p rawroute-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rawroute-arm64
+          path: |
+            target/release/rawroute-server
+            target/release/rawroute-cli
