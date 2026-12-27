@@ -24,6 +24,7 @@ use std::{sync::Arc, time::Duration};
 
 pub type HyperClient = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
 
+#[allow(deprecated)] // with_webpki_roots; provider API churn
 pub fn hyper_client() -> HyperClient {
     let https = hyper_rustls::HttpsConnectorBuilder::new()
         .with_webpki_roots()
