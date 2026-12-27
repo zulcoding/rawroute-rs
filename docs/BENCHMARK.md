@@ -63,3 +63,14 @@ Slice 0 measures C-track passthrough overhead vs direct-to-mock.
   Bun AOT vs Rust indistinguishable at this harness quality. B-vs-C decision
   needs Slice 0 proper off-box benchmark (async loadgen, separate cores,
   warm-up/reps per protocol above). No stack pivot on smoke numbers.
+
+### 2026-12-27 varza Rust lane (head c2d3e74, rustc 1.101.0, EPYC 9D25 4-core/7.8GiB)
+- Loadgen n=2000, warm-up 500@c20, 3 reps interleaved, mock backlog512 wrapper
+  (stock mock backlog=5 resets at c50/c100; repo file unchanged).
+- c10 direct rps 883 p50 5.560ms -> via rps 699 p50 6.714ms (dp50 +1.15ms)
+- c50 direct p50 36.4ms -> via 72.0ms; c100 direct p50 83.7 -> via 111.5ms
+- Server RSS ~11MiB after load. QuickJS rules avg 13.7-17.8us (3 runs).
+- Caveat: mock+loadgen+server one 4-core VM, Python harness dominates;
+  p99<=2ms gate neither proven nor refuted. Not full BENCHMARK.md protocol.
+- Mia verdict same day: GO Bun 1.5 AOT now for easy update, Rust later
+  option; final call after Slice 0 proper off-box bench.
